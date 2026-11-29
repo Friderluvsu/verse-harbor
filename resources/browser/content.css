@@ -1,0 +1,9 @@
+/* Verse Harbor: new-tab wallpaper. Matches the browser's own new tab only: never about:blank, whose
+   computed background a website could read through an iframe. */
+@-moz-document url("about:newtab"), url("about:home") {
+  html, body { background: #f1f5f9 url("wallpaper-light.png") center / cover no-repeat fixed !important; }
+  @media (prefers-color-scheme: dark) {
+    html, body { background: #0e1016 url("wallpaper-dark.png") center / cover no-repeat fixed !important; }
+  }
+  .outer-wrapper, #root { visibility: hidden !important; }
+}

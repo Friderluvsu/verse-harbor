@@ -2,8 +2,9 @@
 'use strict';
 
 // Builds the Verse Harbor archives from the official Camoufox release (https://github.com/daijro/camoufox,
-// MPL-2.0). Only the look changes: app name, icon, brand strings in browser/omni.ja (every locale), and
-// enterprise policies + an autoconfig block that hide browser-vendor menus (browser chrome only).
+// MPL-2.0). Only the look changes: app name, icon, brand strings in browser/omni.ja (every locale),
+// enterprise policies + an autoconfig block that hide browser-vendor menus, and the Verse colours,
+// new-tab wallpaper and UI prefs (resources/browser, loaded by the same block; browser chrome only).
 // The browser code, fonts and fingerprint config are left exactly as Camoufox ships them.
 //
 //   node build.cjs mac-arm64 [--from <unpacked Camoufox folder>]   (run on macOS: needs codesign/ditto)
@@ -19,7 +20,7 @@ const { execFileSync } = require('child_process');
 
 const CAMOUFOX_BUILD = '158.0.1-beta.41';
 const PRODUCT_NAME = 'Verse Harbor';
-const BRAND_VERSION = 6;
+const BRAND_VERSION = 7;
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
 const UPSTREAM = {
@@ -58,12 +59,19 @@ const VENDOR_POLICIES = {
   SkipTermsOfUse: true,
   IPProtectionAvailable: false,
   GenerativeAI: { Enabled: false, Chatbot: false, SmartWindow: false, LinkPreviews: false, TabGroups: false, Locked: true },
+  // Camoufox ships no search engine («None»); the address bar searches DuckDuckGo instead. Which
+  // engine the browser uses is not visible to websites. Search suggestions stay off (camoufox.cfg).
+  SearchEngines: {
+    Remove: ['Google', 'Bing', 'Amazon.com', 'eBay', 'Twitter', 'Wikipedia (en)', 'None'],
+    Add: [{ Name: 'DuckDuckGo', Alias: '@ddg', Method: 'GET', URLTemplate: 'https://duckduckgo.com/?q={searchTerms}' }],
+    Default: 'DuckDuckGo',
+  },
   UserMessaging: {
     WhatsNew: false, ExtensionRecommendations: false, FeatureRecommendations: false, UrlbarInterventions: false,
     SkipOnboarding: true, MoreFromMozilla: false, FirefoxLabs: false, Locked: true,
   },
 };
-const CFG_MARKER = '// Verse Harbor: minimal UI v3';
+const CFG_MARKER = '// Verse Harbor: minimal UI v4';
 // Minimal browser for Verse: tabs, back / forward / reload, the address bar, copy / paste. Menus,
 // shortcuts and context-menu items that lead elsewhere (settings, history, bookmarks, sidebars,
 // extensions, AI, help, about, save / print, private windows) are hidden or disabled through
@@ -120,9 +128,42 @@ ${CFG_MARKER}
     // policies use; it only refuses about:/chrome: documents, websites cannot load them anyway).
     const PAGES = [
       "about:preferences", "about:settings", "about:addons", "about:config", "about:logins", "about:downloads",
-      "about:debugging", "about:policies", "about:protections", "about:processes", "about:telemetry",
-      "about:profiling", "about:serviceworkers", "about:certificate", "about:firefoxview", "about:welcome"
+      "about:debugging", "about:policies", "about:protections", "about:processes", "about:certificate",
+      "about:firefoxview"
     ];
+    // Not about:telemetry / about:profiling / about:serviceworkers: blocking one of them stops
+    // Playwright from attaching to the browser (launch times out).
+    // Look and defaults travel inside the browser (verse/ next to this file): colours for the browser
+    // window, the new-tab wallpaper and UI prefs. Locked prefs win over the profile's user.js.
+    const PREFS = {
+      "toolkit.legacyUserProfileCustomizations.stylesheets": false,
+      "browser.toolbars.bookmarks.visibility": "never",
+      "browser.urlbar.quickactions.enabled": false,
+      "browser.urlbar.suggest.quickactions": false,
+      "browser.urlbar.secondaryActions.featureGate": false,
+      "browser.netError.illustration.enabled": false,
+      "browser.newtabpage.activity-stream.showSearch": false,
+      "browser.newtabpage.activity-stream.showSponsored": false,
+      "browser.newtabpage.activity-stream.showSponsoredTopSites": false,
+      "browser.newtabpage.activity-stream.feeds.topsites": false,
+      "browser.newtabpage.activity-stream.feeds.section.topstories": false,
+      "browser.newtabpage.activity-stream.feeds.section.highlights": false,
+      "browser.newtabpage.activity-stream.feeds.snippets": false,
+      "browser.newtabpage.activity-stream.showWeather": false
+    };
+    for (const name in PREFS) { try { lockPref(name, PREFS[name]); } catch (e) {} }
+    let lookDir = "";
+    try {
+      const dir = Services.dirsvc.get("GreD", Ci.nsIFile);
+      dir.append("verse");
+      if (dir.exists()) lookDir = Services.io.newFileURI(dir).spec;
+    } catch (e) {}
+    if (lookDir) {
+      try {
+        const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
+        sss.loadAndRegisterSheet(Services.io.newURI(lookDir + "content.css"), sss.USER_SHEET);
+      } catch (e) {}
+    }
     Services.obs.addObserver(function () {
       try {
         const helpers = ChromeUtils.importESModule("resource://gre/modules/PoliciesHelpers.sys.mjs");
@@ -136,6 +177,9 @@ ${CFG_MARKER}
             const doc = win.document;
             for (const id of HIDE) { const el = doc.getElementById(id); if (el) el.setAttribute("hidden", "true"); }
             for (const id of DISABLE) { const el = doc.getElementById(id); if (el) el.setAttribute("disabled", "true"); }
+            if (lookDir && doc.documentURI == "chrome://browser/content/browser.xhtml") {
+              win.windowUtils.loadSheetUsingURIString(lookDir + "chrome.css", win.windowUtils.USER_SHEET);
+            }
           } catch (e) {}
         }, { once: true });
         // Bubble phase on the window: runs after the menu's own popupshowing code filled it.
@@ -190,6 +234,12 @@ function cleanVendorUi(resDir) {
   Object.assign(doc.policies, VENDOR_POLICIES);
   fs.mkdirSync(path.dirname(policiesFile), { recursive: true });
   fs.writeFileSync(policiesFile, JSON.stringify(doc, null, 2) + '\n');
+  const look = path.join(resDir, 'verse');
+  fs.rmSync(look, { recursive: true, force: true });
+  fs.mkdirSync(look);
+  for (const name of fs.readdirSync(path.join(ROOT, 'resources', 'browser'))) {
+    fs.copyFileSync(path.join(ROOT, 'resources', 'browser', name), path.join(look, name));
+  }
   const cfg = path.join(resDir, 'camoufox.cfg');
   if (fs.existsSync(cfg)) {
     const text = fs.readFileSync(cfg, 'utf8');

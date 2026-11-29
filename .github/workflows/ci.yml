@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check build.cjs
+      - name: Resources present
+        run: |
+          for f in resources/icon-256.png resources/icon-1024.png resources/verse-browser.icns \
+                   resources/browser/chrome.css resources/browser/content.css resources/browser/icon-64.png \
+                   resources/browser/wallpaper-dark.png resources/browser/wallpaper-light.png; do
+            test -s "$f" || { echo "missing $f"; exit 1; }
+          done
+      - name: Autoconfig block parses
+        run: |
+          node -e "
+            const src = require('fs').readFileSync('build.cjs', 'utf8').replace(/\nmain\(\);\s*$/, '\nmodule.exports = { CFG_BLOCK };');
+            const M = require('module'); const m = new M('build'); m.paths = module.paths; m._compile(src, process.cwd() + '/build.cjs');
+            new Function(m.exports.CFG_BLOCK);
+            console.log('ok');"

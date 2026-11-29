@@ -1,0 +1,101 @@
+/* Verse Harbor: colours and hidden buttons only, never sizes (chrome height is part of the fingerprint). */
+:root {
+  --verse-bg: #f1f5f9; --verse-bar: #ffffff; --verse-field: #f8fafc; --verse-text: #0f172a;
+  --verse-muted: #58677d; --verse-line: rgba(15,23,42,.12); --verse-accent: #6255dc;
+  --verse-tab: #ffffff; --verse-tab-hover: rgba(15,23,42,.05);
+  --verse-glow: rgba(98,85,220,.10); --verse-glow-2: rgba(98,85,220,.05);
+  --verse-highlight: inset 0 1px 0 rgba(255,255,255,.7);
+  --verse-ring: 0 0 0 1px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.05), 0 4px 12px -4px rgba(15,23,42,.10);
+  --verse-sheen: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,0));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --verse-bg: #0b0d13; --verse-bar: #12151d; --verse-field: #0e1118; --verse-text: #f3f4f6;
+    --verse-muted: #8a92a1; --verse-line: rgba(255,255,255,.08); --verse-accent: #9a90ff;
+    --verse-tab: #1a1e29; --verse-tab-hover: rgba(255,255,255,.05);
+    --verse-glow: rgba(154,144,255,.16); --verse-glow-2: rgba(98,85,220,.10);
+    --verse-highlight: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(0,0,0,.22);
+    --verse-ring: 0 0 0 1px rgba(255,255,255,.08), 0 2px 4px rgba(0,0,0,.18), 0 8px 20px -6px rgba(0,0,0,.35);
+    --verse-sheen: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0));
+  }
+}
+:root {
+  --toolbar-bgcolor: var(--verse-bar) !important;
+  --toolbar-color: var(--verse-text) !important;
+  --toolbar-field-background-color: var(--verse-field) !important;
+  --toolbar-field-focus-background-color: var(--verse-field) !important;
+  --toolbar-field-color: var(--verse-text) !important;
+  --toolbar-field-focus-color: var(--verse-text) !important;
+  --toolbar-field-border-color: var(--verse-line) !important;
+  --toolbar-field-focus-border-color: var(--verse-accent) !important;
+  --tab-selected-bgcolor: var(--verse-tab) !important;
+  --tab-selected-textcolor: var(--verse-text) !important;
+  --tab-selected-outline-color: transparent !important;
+  --tab-hover-background-color: var(--verse-tab-hover) !important;
+  --tab-loading-fill: var(--verse-accent) !important;
+  --lwt-accent-color: var(--verse-bg) !important;
+  --lwt-text-color: var(--verse-text) !important;
+  --focus-outline-color: var(--verse-accent) !important;
+  --urlbar-box-bgcolor: var(--verse-field) !important;
+  --urlbar-box-focus-bgcolor: var(--verse-field) !important;
+  --urlbar-box-text-color: var(--verse-text) !important;
+  --arrowpanel-background: var(--verse-bar) !important;
+  --arrowpanel-color: var(--verse-text) !important;
+  --arrowpanel-border-color: var(--verse-line) !important;
+  --autocomplete-popup-background: var(--verse-bar) !important;
+  --autocomplete-popup-color: var(--verse-text) !important;
+  --autocomplete-popup-highlight-background: var(--verse-glow) !important;
+  --autocomplete-popup-highlight-color: var(--verse-text) !important;
+}
+/* Verse look: a soft violet glow behind the tabs and a top sheen on the address row. Colours,
+   shadows and outlines only: none of them takes layout space. */
+#navigator-toolbox, #titlebar, #TabsToolbar, #PersonalToolbar { color: var(--verse-text) !important; }
+#navigator-toolbox {
+  background-color: var(--verse-bg) !important;
+  background-image:
+    radial-gradient(60% 140% at 12% 0%, var(--verse-glow), transparent 70%),
+    radial-gradient(50% 120% at 88% 0%, var(--verse-glow-2), transparent 70%) !important;
+  border-bottom-color: var(--verse-line) !important;
+}
+#TabsToolbar, #titlebar { background: transparent !important; }
+#nav-bar {
+  background-color: var(--verse-bar) !important;
+  background-image: var(--verse-sheen) !important;
+  box-shadow: inset 0 1px 0 var(--verse-line) !important;
+}
+.tabbrowser-tab .tab-background { outline: none !important; }
+.tabbrowser-tab:not([selected]):hover .tab-background { background-color: var(--verse-tab-hover) !important; }
+.tabbrowser-tab[selected] .tab-background {
+  background-color: var(--verse-tab) !important;
+  background-image: linear-gradient(180deg, var(--verse-glow-2), transparent 60%) !important;
+  box-shadow: var(--verse-ring), var(--verse-highlight) !important;
+}
+.tabbrowser-tab[selected] .tab-label { color: var(--verse-text) !important; }
+.tabbrowser-tab:not([selected]) .tab-label { color: var(--verse-muted) !important; }
+#urlbar-background {
+  background-color: var(--verse-field) !important;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.12) !important;
+}
+#urlbar[focused] > #urlbar-background, #urlbar[open] > #urlbar-background {
+  outline: 1px solid var(--verse-accent) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--verse-accent) 24%, transparent), var(--verse-ring) !important;
+}
+#urlbar[open] > #urlbar-background { background-color: var(--verse-bar) !important; }
+#identity-box.chromeUI #identity-icon-box {
+  background-color: color-mix(in srgb, var(--verse-accent) 14%, transparent) !important;
+  color: var(--verse-text) !important;
+}
+toolbarbutton:not([disabled]):hover > .toolbarbutton-icon,
+#tabs-newtab-button:hover > .toolbarbutton-icon { background-color: var(--verse-tab-hover) !important; }
+#tabbrowser-tabs { --tab-loading-fill: var(--verse-accent) !important; }
+/* Minimal toolbar: back, forward, reload, address bar, tabs, new tab. Hiding buttons only changes
+   widths inside the bars; the bars and their heights stay stock. */
+#PanelUI-menu-button, #unified-extensions-button, #sidebar-button, #firefox-view-button, #alltabs-button,
+#star-button-box, #reader-mode-button, #translations-button, #picture-in-picture-button, #fxa-toolbar-menu-button,
+#home-button, #downloads-button, #library-button, #save-to-pocket-button, #ai-action-button, #ai-window-toggle-view,
+#page-action-buttons, #urlbar .searchmode-switcher { display: none !important; }
+/* Local browser pages (new tab, settings) show the Verse icon instead of the stock one. Only the
+   chrome changes: chrome://branding itself stays stock because websites can load and hash it. */
+.tab-icon-image[src^="chrome://branding/"] { content: url("icon-64.png") !important; }
+#identity-box.chromeUI #identity-icon { list-style-image: url("icon-64.png") !important; content: url("icon-64.png") !important; }

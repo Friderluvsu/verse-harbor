@@ -1,21 +1,49 @@
-# Builds the Verse Harbor archives on GitHub runners and uploads them to an existing (draft) release.
-# Run from the Actions tab or: gh workflow run release.yml -f tag=<release tag>
-name: Build release
+# Builds the Verse Harbor archives on GitHub runners and publishes a release:
+#   gh workflow run release.yml -f tag=v<camoufox build>-verse.<n>
+# The release stays a draft until both archives and SHA256SUMS are uploaded and every archive,
+# downloaded back without a token, matches its SHA-256 (installed copies of Verse download anonymously).
+name: Release
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to upload to (the release, draft or not, must exist)
+        description: Release tag, e.g. v158.0.1-beta.41-verse.3
         required: true
+      publish:
+        description: Publish after the checks (off = leave the draft)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the draft (or reuse an existing draft)
+        run: |
+          if state=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null); then
+            [ "$state" = "true" ] || { echo "$TAG is already published"; exit 1; }
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          else
+            build=$(echo "$TAG" | sed -E 's/^v(.*)-verse\.([0-9]+)$/\1 (build \2)/')
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+              --title "Verse Harbor $build" --notes "Verse Harbor $build."
+          fi
+
   build:
+    needs: draft
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - target: mac-arm64
@@ -31,22 +59,39 @@ jobs:
       - if: matrix.target == 'win-x86_64'
         run: npm install --no-save --no-package-lock resedit
       - run: node build.cjs ${{ matrix.target }}
-      - run: gh release upload "${{ inputs.tag }}" dist/verse-harbor-*-${{ matrix.target }}.zip --clobber -R "${{ github.repository }}"
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: gh release upload "$TAG" dist/verse-harbor-*-${{ matrix.target }}.zip --clobber -R "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@v4
         with:
           name: sums-${{ matrix.target }}
           path: dist/SHA256SUMS
 
-  sums:
+  publish:
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: sums-*
-      - run: cat sums-*/SHA256SUMS | sort -k2 > SHA256SUMS && cat SHA256SUMS
-      - run: gh release upload "${{ inputs.tag }}" SHA256SUMS --clobber -R "${{ github.repository }}"
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Upload SHA256SUMS
+        run: |
+          cat sums-*/SHA256SUMS | sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --clobber -R "$GITHUB_REPOSITORY"
+      - name: Check the uploaded archives
+        run: |
+          mkdir check && cd check
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.zip'
+          sha256sum -c ../SHA256SUMS
+      - if: inputs.publish
+        name: Publish
+        run: gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+      - if: inputs.publish
+        name: Anonymous download check
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for f in SHA256SUMS $(awk '{print $2}' SHA256SUMS); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L -r 0-0 "$base/$f")
+            echo "$f $code"
+            case "$code" in 200|206) ;; *) exit 1 ;; esac
+          done
+          curl -fsSL "$base/SHA256SUMS" | diff - SHA256SUMS
