@@ -20,7 +20,16 @@ const { execFileSync } = require('child_process');
 
 const CAMOUFOX_BUILD = '158.0.1-beta.41';
 const PRODUCT_NAME = 'Verse Harbor';
-const BRAND_VERSION = 7;
+const BRAND_VERSION = 8;
+// The browser's own file carries the product name (camoufox / camoufox.exe upstream).
+const MAC_EXECUTABLE = PRODUCT_NAME;
+const WIN_EXECUTABLE = PRODUCT_NAME + '.exe';
+// Stock Firefox files Verse never uses: private-window launcher, notification and native-messaging
+// helpers, the Start-menu tile manifests, the desktop launcher and the updater's file lists.
+const WIN_UNUSED = [
+  'private_browsing.exe', 'private_browsing.VisualElementsManifest.xml', 'firefox.VisualElementsManifest.xml',
+  'notification-helper.exe', 'nmhproxy.exe', 'desktop-launcher', 'removed-files', 'precomplete',
+];
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
 const UPSTREAM = {
@@ -261,6 +270,9 @@ function brandMac(dir) {
   sh('plutil', ['-replace', 'CFBundleName', '-string', PRODUCT_NAME, plist]);
   sh('plutil', ['-replace', 'CFBundleDisplayName', '-string', PRODUCT_NAME, plist]);
   try { sh('plutil', ['-remove', 'CFBundleIconName', plist]); } catch (_absent) { }
+  const macos = path.join(app, 'Contents', 'MacOS');
+  if (fs.existsSync(path.join(macos, 'camoufox'))) fs.renameSync(path.join(macos, 'camoufox'), path.join(macos, MAC_EXECUTABLE));
+  sh('plutil', ['-replace', 'CFBundleExecutable', '-string', MAC_EXECUTABLE, plist]);
   rebrandOmni(path.join(app, 'Contents', 'Resources', 'browser', 'omni.ja'));
   cleanVendorUi(path.join(app, 'Contents', 'Resources'));
   sh('codesign', ['--force', '--deep', '-s', '-', app]);
@@ -278,7 +290,9 @@ function icoFromPng(png) {
 
 function brandWindows(dir) {
   const ResEdit = require('resedit');
-  const exePath = path.join(dir, 'camoufox.exe');
+  const exePath = path.join(dir, WIN_EXECUTABLE);
+  if (fs.existsSync(path.join(dir, 'camoufox.exe'))) fs.renameSync(path.join(dir, 'camoufox.exe'), exePath);
+  for (const name of WIN_UNUSED) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
   const exe = ResEdit.NtExecutable.from(fs.readFileSync(exePath), { ignoreCert: true });
   const res = ResEdit.NtExecutableResource.from(exe);
   const icon = ResEdit.Data.IconFile.from(icoFromPng(fs.readFileSync(path.join(ROOT, 'resources', 'icon-256.png'))));
@@ -288,7 +302,7 @@ function brandWindows(dir) {
   for (const id of ids) {
     ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, id, lang, icon.icons.map((item) => item.data));
   }
-  // Task Manager and the taskbar show FileDescription; the file name stays camoufox.exe.
+  // Task Manager and the taskbar show FileDescription.
   for (const info of ResEdit.Resource.VersionInfo.fromEntries(res.entries)) {
     for (const language of info.getAllLanguagesForStringValues()) {
       info.setStringValues(language, { FileDescription: PRODUCT_NAME, ProductName: PRODUCT_NAME });
