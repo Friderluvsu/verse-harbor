@@ -1,0 +1,52 @@
+# Builds the Verse Harbor archives on GitHub runners and uploads them to an existing (draft) release.
+# Run from the Actions tab or: gh workflow run release.yml -f tag=<release tag>
+name: Build release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to upload to (the release, draft or not, must exist)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mac-arm64
+            os: macos-latest
+          - target: win-x86_64
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: matrix.target == 'win-x86_64'
+        run: npm install --no-save --no-package-lock resedit
+      - run: node build.cjs ${{ matrix.target }}
+      - run: gh release upload "${{ inputs.tag }}" dist/verse-harbor-*-${{ matrix.target }}.zip --clobber -R "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sums-${{ matrix.target }}
+          path: dist/SHA256SUMS
+
+  sums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sums-*
+      - run: cat sums-*/SHA256SUMS | sort -k2 > SHA256SUMS && cat SHA256SUMS
+      - run: gh release upload "${{ inputs.tag }}" SHA256SUMS --clobber -R "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -28,6 +28,12 @@ node build.cjs mac-arm64     # on macOS (uses ditto, plutil, codesign)
 node build.cjs win-x86_64    # needs: npm install resedit
 ```
 
+Or on GitHub runners, uploading to an existing (draft) release:
+
+```
+gh workflow run release.yml -f tag=<release tag>
+```
+
 `build.cjs` downloads the pinned Camoufox release, applies the branding and writes
 `dist/verse-harbor-<build>-<target>.zip` plus `dist/SHA256SUMS`.
 
