@@ -2,7 +2,8 @@
 'use strict';
 
 // Builds the Verse Harbor archives from the official Camoufox release (https://github.com/daijro/camoufox,
-// MPL-2.0). Only the look changes: app name, icon and the three brand string files in browser/omni.ja.
+// MPL-2.0). Only the look changes: app name, icon, brand strings in browser/omni.ja (every locale), and
+// enterprise policies + an autoconfig block that hide browser-vendor menus (browser chrome only).
 // The browser code, fonts and fingerprint config are left exactly as Camoufox ships them.
 //
 //   node build.cjs mac-arm64 [--from <unpacked Camoufox folder>]   (run on macOS: needs codesign/ditto)
@@ -18,34 +19,184 @@ const { execFileSync } = require('child_process');
 
 const CAMOUFOX_BUILD = '158.0.1-beta.41';
 const PRODUCT_NAME = 'Verse Harbor';
-const BRAND_VERSION = 3;
+const BRAND_VERSION = 6;
 const ROOT = __dirname;
 const DIST = path.join(ROOT, 'dist');
 const UPSTREAM = {
   'mac-arm64': `camoufox-${CAMOUFOX_BUILD}-mac.arm64.zip`,
   'win-x86_64': `camoufox-${CAMOUFOX_BUILD}-win.x86_64.zip`,
 };
-const BRAND_FILES = [
+const LEGACY_BRAND_FILES = [
   'chrome/en-US/locale/branding/brand.dtd',
   'chrome/en-US/locale/branding/brand.properties',
-  'localization/en-US/branding/brand.ftl',
 ];
+// Every UI language gets the same brand terms (stock locales other than en-US say Firefox / Mozilla).
+const BRAND_FTL = `-brand-shorter-name = ${PRODUCT_NAME}
+-brand-short-name = ${PRODUCT_NAME}
+-brand-shortcut-name = ${PRODUCT_NAME}
+-brand-full-name = ${PRODUCT_NAME}
+-brand-product-name = ${PRODUCT_NAME}
+-vendor-short-name = ${PRODUCT_NAME}
+trademarkInfo = { " " }
+`;
+
+// Keep in sync with VENDOR_POLICIES / CFG_MARKER / CFG_BLOCK in Verse src/services/browserEngine/camoufoxBranding.js.
+// Browser chrome only: no default-browser offers, launch at login, accounts, AI, help/about menus.
+const VENDOR_POLICIES = {
+  DefaultBrowserSettingEnabled: false,
+  DontCheckDefaultBrowser: true,
+  DisableDefaultBrowserAgent: true,
+  DisableLaunchOnLogin: true,
+  DisableAccounts: true,
+  DisableFirefoxAccounts: true,
+  DisableFeedbackCommands: true,
+  DisableProfileRefresh: true,
+  DisableProfileImport: true,
+  DisableSafeMode: true,
+  BlockAboutSupport: true,
+  BlockAboutProfiles: true,
+  SkipTermsOfUse: true,
+  IPProtectionAvailable: false,
+  GenerativeAI: { Enabled: false, Chatbot: false, SmartWindow: false, LinkPreviews: false, TabGroups: false, Locked: true },
+  UserMessaging: {
+    WhatsNew: false, ExtensionRecommendations: false, FeatureRecommendations: false, UrlbarInterventions: false,
+    SkipOnboarding: true, MoreFromMozilla: false, FirefoxLabs: false, Locked: true,
+  },
+};
+const CFG_MARKER = '// Verse Harbor: minimal UI v3';
+// Minimal browser for Verse: tabs, back / forward / reload, the address bar, copy / paste. Menus,
+// shortcuts and context-menu items that lead elsewhere (settings, history, bookmarks, sidebars,
+// extensions, AI, help, about, save / print, private windows) are hidden or disabled through
+// `hidden` / `disabled`, which the native macOS menus also read. Elements stay in the DOM (Firefox
+// code looks them up). Browser chrome only; an error in autoconfig would stop the browser from
+// starting, so everything is caught.
+const CFG_BLOCK = `
+${CFG_MARKER}
+(function () {
+  try {
+    const HIDE = [
+      "view-menu", "history-menu", "bookmarksMenu", "profiles-menu", "tools-menu", "helpMenu",
+      "aboutName", "aboutSeparator", "menu_setAsDefault", "menu_referralsPage", "menu_preferences", "menu_settings",
+      "menu_newUserContext", "menu_newAIWindow", "menu_newClassicWindow", "menu_newPrivateWindow", "menu_openFile",
+      "menu_savePage", "menu_printSetup", "menu_print", "menu_importFromAnotherBrowser", "goOfflineMenuitem",
+      "appMenu-help-button2"
+    ];
+    const DISABLE = [
+      "key_openAddons", "key_openDownloads", "key_savePage", "printKb", "openFileKb", "showAllHistoryKb", "key_gotoHistory",
+      "addBookmarkAsKb", "bookmarkAllTabsKb", "manBookmarkKb", "viewBookmarksSidebarKb", "viewBookmarksToolbarKb",
+      "toggleSidebarKb", "viewGenaiChatSidebarKb", "viewOpenTabsSidebarKb", "key_viewSource", "key_viewSourceSafari",
+      "key_viewInfo", "key_privatebrowsing", "key_screenshot", "key_sanitize", "key_sanitize_mac", "key_toggleReaderMode",
+      "key_togglePictureInPicture", "key_aboutProcesses", "key_preferencesCmdMac", "key_addTabSplitView"
+    ];
+    const KEEP = {
+      contentAreaContextMenu: new Set([
+        "context-back", "context-forward", "context-reload", "context-stop", "context-openlinkintab", "context-openlink",
+        "context-copylink", "context-copyemail", "context-copyphone", "context-copyimage-contents", "context-copyimage",
+        "context-undo", "context-redo", "context-cut", "context-copy", "context-paste", "context-paste-no-formatting",
+        "context-delete", "context-selectall"
+      ]),
+      tabContextMenu: new Set([
+        "context_openANewTab", "context_reloadTab", "context_reloadSelectedTabs", "context_duplicateTab",
+        "context_closeTab", "context_closeOtherTabs", "context_undoCloseTab"
+      ])
+    };
+    const BLOCK = new Set([
+      "toolbar-context-menu", "new-tab-button-popup", "pageActionContextMenu", "unified-extensions-context-menu",
+      "customizationPanelItemContextMenu", "customizationPaletteItemContextMenu", "placesContext"
+    ]);
+    function trimSeparators(menu) {
+      let prev = null;
+      for (const child of menu.children) {
+        if (child.hidden) continue;
+        if (child.localName == "menuseparator") {
+          if (!prev || prev.localName == "menuseparator") child.hidden = true; else prev = child;
+        } else {
+          prev = child;
+        }
+      }
+      if (prev && prev.localName == "menuseparator") prev.hidden = true;
+    }
+    // Browser pages Verse users never need are closed outright (the same blocker the BlockAbout*
+    // policies use; it only refuses about:/chrome: documents, websites cannot load them anyway).
+    const PAGES = [
+      "about:preferences", "about:settings", "about:addons", "about:config", "about:logins", "about:downloads",
+      "about:debugging", "about:policies", "about:protections", "about:processes", "about:telemetry",
+      "about:profiling", "about:serviceworkers", "about:certificate", "about:firefoxview", "about:welcome"
+    ];
+    Services.obs.addObserver(function () {
+      try {
+        const helpers = ChromeUtils.importESModule("resource://gre/modules/PoliciesHelpers.sys.mjs");
+        for (const page of PAGES) helpers.blockAboutPage(null, page);
+      } catch (e) {}
+    }, "final-ui-startup");
+    Services.obs.addObserver(function (win) {
+      try {
+        win.addEventListener("DOMContentLoaded", function () {
+          try {
+            const doc = win.document;
+            for (const id of HIDE) { const el = doc.getElementById(id); if (el) el.setAttribute("hidden", "true"); }
+            for (const id of DISABLE) { const el = doc.getElementById(id); if (el) el.setAttribute("disabled", "true"); }
+          } catch (e) {}
+        }, { once: true });
+        // Bubble phase on the window: runs after the menu's own popupshowing code filled it.
+        win.addEventListener("popupshowing", function (event) {
+          try {
+            const menu = event.target;
+            if (BLOCK.has(menu.id)) { event.preventDefault(); return; }
+            const keep = KEEP[menu.id];
+            if (!keep) return;
+            for (const child of menu.children) {
+              if (child.localName != "menuseparator" && !keep.has(child.id)) child.hidden = true;
+            }
+            trimSeparators(menu);
+          } catch (e) {}
+        });
+      } catch (e) {}
+    }, "chrome-document-global-created");
+  } catch (e) {}
+})();
+`;
 
 function sh(cmd, args, options) {
   return execFileSync(cmd, args, Object.assign({ stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 }, options || {}));
 }
 
+// The chrome://branding icons stay stock: that folder is content-accessible, so a site could hash them.
 function rebrandOmni(omni) {
+  const listing = sh('unzip', ['-Z1', omni]).toString().split('\n');
+  const ftl = listing.filter((f) => /^localization\/[^/]+\/branding\/brand\.ftl$/.test(f));
+  const legacy = LEGACY_BRAND_FILES.filter((f) => listing.includes(f));
+  const files = legacy.concat(ftl);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verse-omni-'));
   try {
-    sh('unzip', ['-q', '-o', omni].concat(BRAND_FILES, ['-d', tmp]));
-    for (const file of BRAND_FILES) {
+    sh('unzip', ['-q', '-o', omni].concat(files, ['-d', tmp]));
+    for (const file of legacy) {
       const full = path.join(tmp, file);
-      fs.writeFileSync(full, fs.readFileSync(full, 'utf8').replace(/Camoufox/g, PRODUCT_NAME));
+      fs.writeFileSync(full, fs.readFileSync(full, 'utf8').replace(/Mozilla Firefox|Camoufox|Firefox/g, PRODUCT_NAME));
     }
-    sh('zip', ['-q', '-X', omni].concat(BRAND_FILES), { cwd: tmp });
+    for (const file of ftl) fs.writeFileSync(path.join(tmp, file), BRAND_FTL);
+    sh('zip', ['-q', '-X', omni].concat(files), { cwd: tmp });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// resDir holds distribution/ and camoufox.cfg (Contents/Resources on macOS, the exe folder on Windows).
+function cleanVendorUi(resDir) {
+  const policiesFile = path.join(resDir, 'distribution', 'policies.json');
+  let doc = { policies: {} };
+  try { doc = JSON.parse(fs.readFileSync(policiesFile, 'utf8')); } catch (_missing) { doc = { policies: {} }; }
+  if (!doc.policies || typeof doc.policies !== 'object') doc.policies = {};
+  Object.assign(doc.policies, VENDOR_POLICIES);
+  fs.mkdirSync(path.dirname(policiesFile), { recursive: true });
+  fs.writeFileSync(policiesFile, JSON.stringify(doc, null, 2) + '\n');
+  const cfg = path.join(resDir, 'camoufox.cfg');
+  if (fs.existsSync(cfg)) {
+    const text = fs.readFileSync(cfg, 'utf8');
+    if (!text.includes(CFG_MARKER)) {
+      const earlier = text.indexOf('\n// Verse Harbor: ');
+      fs.writeFileSync(cfg, (earlier >= 0 ? text.slice(0, earlier) : text) + CFG_BLOCK);
+    }
   }
 }
 
@@ -60,9 +211,8 @@ function brandMac(dir) {
   sh('plutil', ['-replace', 'CFBundleName', '-string', PRODUCT_NAME, plist]);
   sh('plutil', ['-replace', 'CFBundleDisplayName', '-string', PRODUCT_NAME, plist]);
   try { sh('plutil', ['-remove', 'CFBundleIconName', plist]); } catch (_absent) { }
-  const omni = path.join(app, 'Contents', 'Resources', 'browser', 'omni.ja');
-  const branded = sh('unzip', ['-p', omni, BRAND_FILES[2]]).toString().includes(PRODUCT_NAME);
-  if (!branded) rebrandOmni(omni);
+  rebrandOmni(path.join(app, 'Contents', 'Resources', 'browser', 'omni.ja'));
+  cleanVendorUi(path.join(app, 'Contents', 'Resources'));
   sh('codesign', ['--force', '--deep', '-s', '-', app]);
   sh('codesign', ['--verify', '--deep', '--strict', app]);
 }
@@ -98,6 +248,7 @@ function brandWindows(dir) {
   res.outputResource(exe);
   fs.writeFileSync(exePath, Buffer.from(exe.generate()));
   rebrandOmni(path.join(dir, 'browser', 'omni.ja'));
+  cleanVendorUi(dir);
 }
 
 function download(file, target) {

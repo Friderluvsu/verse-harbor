@@ -2,9 +2,13 @@
 
 Verse Harbor is the anti-detect browser used by Verse. It is the official
 [Camoufox](https://github.com/daijro/camoufox) release (a Firefox fork, MPL-2.0) with
-only its look changed: the app name, the icon and the three brand string files in
-`browser/omni.ja`. The browser code, fonts and fingerprint engine are left exactly as
-Camoufox ships them.
+only its look changed: the app name, the icon, the brand strings in `browser/omni.ja`
+(every UI language), and enterprise policies plus an autoconfig block that hide what a
+browser driven by Verse does not need: it keeps tabs, back / forward / reload, the address
+bar and copy / paste, and hides menus, shortcuts and context-menu items for settings, history,
+bookmarks, sidebars, extensions, AI, help and about, plus default-browser offers, launch at login,
+accounts and about:support / about:profiles. The browser code,
+fonts and fingerprint engine are left exactly as Camoufox ships them.
 
 ## Downloads
 
